@@ -1315,15 +1315,15 @@ class VisviseClient:
         resolved_model = self._resolve_algorithm_model(
             algorithm_model, NodeType.RE_TOPOLOGY_CONNECTED, rtx=rtx
         )
-       params: dict = {
-           "algorithm_model": resolved_model,
-       }
-       return self.api.gen_3d_model(
+        params: dict = {
+            "algorithm_model": resolved_model,
+        }
+        return self.api.gen_3d_model(
             name=name,
             node_type=NodeType.RE_TOPOLOGY_CONNECTED,
             params={"re_topology_params": params},
             input_model=cos_url,
-        rtx=rtx,
+            rtx=rtx,
         )[0]
 
     def save_rtp_connected(
