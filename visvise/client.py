@@ -1318,7 +1318,7 @@ class VisviseClient:
        params: dict = {
            "algorithm_model": resolved_model,
        }
-        return self.api.gen_3d_model(
+       return self.api.gen_3d_model(
             name=name,
             node_type=NodeType.RE_TOPOLOGY_CONNECTED,
             params={"re_topology_params": params},
