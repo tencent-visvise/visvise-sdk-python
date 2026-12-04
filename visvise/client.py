@@ -1321,7 +1321,7 @@ class VisviseClient:
         return self.api.gen_3d_model(
             name=name,
             node_type=NodeType.RE_TOPOLOGY_CONNECTED,
-            params={"params": params},
+            params={"re_topology_params": params},
             input_model=cos_url,
         rtx=rtx,
         )[0]
