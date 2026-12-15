@@ -1022,6 +1022,7 @@ class VisviseClient:
         group_ids: Optional[FileInput] = None,
         part_mesh_path: Optional[FileInput] = None,
         label_to_id: Optional[FileInput] = None,
+        server_type: Optional[int] = None,
     ) -> str:
         """图生中模（node_type=11）。
 
@@ -1104,6 +1105,8 @@ class VisviseClient:
                 rtx=rtx,
                 filename="label_to_id.json",
             )
+        if server_type is not None:
+            img_params["server_type"] = server_type
         return self.api.gen_3d_model(
             name=name,
             node_type=NodeType.IMG_TO_3D_MID,
@@ -1416,6 +1419,7 @@ class VisviseClient:
         *,
         rtx: str,
         enable_auto_smoothing: Optional[bool] = None,
+        output_model_format: Optional[str] = None,
     ) -> str:
         """UV 展开（node_type=9）。
 
@@ -1434,6 +1438,8 @@ class VisviseClient:
         uv_params: dict = {"algorithm_model": resolved_model}
         if enable_auto_smoothing is not None:
             uv_params["enable_auto_smoothing"] = enable_auto_smoothing
+        if output_model_format is not None:
+            uv_params["output_model_format"] = output_model_format
 
         return self.api.gen_3d_model(
             name=name,
