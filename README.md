@@ -178,9 +178,9 @@ StyleType.REALISTIC          # 3 - 写实风
 StyleType.CARTOON            # 4 - 卡通手办风
 
 # 图片抠图模式
-ImageCutoutMode.DIRECT        # 1 - 直接抠图（输出透明背景，默认）
-ImageCutoutMode.SOLID_COLOR   # 2 - 纯色底抠图
-ImageCutoutMode.REPLACE       # 3 - 换底并抠图
+ImageCutoutMode.DIRECT        # 1 - 自动抠图（输出透明背景，默认）
+ImageCutoutMode.SOLID_COLOR   # 2 - 自动抠图（纯色底）
+ImageCutoutMode.BOX           # 3 - 自定义区域抠图（需传 boxes 或 polygons，二者互斥）
 ```
 
 ---
@@ -597,6 +597,10 @@ model_ids = client.gen_text_motion(
     enable_rewrite=None,                          # 可选，是否开启 rewrite（默认 True）
     enable_loop=None,                             # 可选，是否循环播放
     loop_frames=None,                             # 可选，循环帧数（1~20，仅在 enable_loop=True 时有意义）,
+    root_position_hard_constraint=None,           # 可选，位置控制点是否开启硬约束
+    root_heading_hard_constraint=None,             # 可选，朝向控制点是否开启硬约束
+    keyframe_hard_constraint=None,                 # 可选，姿态（关键帧）控制点是否开启硬约束
+    pose_model=None,                              # 可选，pose 控制轨道 fbx（本地路径 / COS URL / bytes，自动上传）
     rtx="caller_rtx",
 )
 
@@ -611,6 +615,28 @@ model_ids = client.gen_text_motion(
     rtx="caller_rtx",
 )
 # model_ids 通常包含 1 个 ID，单个 model 内部含多个抽卡候选
+```
+
+**单段运动约束（文生动画 1.5）**：通过 `MotionSegment.constraints` 下发该段的位移 / 朝向 / pose
+控制点，`frame` 与 `duration` 不能同时为空（同时提供时以 `frame` 为准）：
+
+```python
+from visvise import (
+    MotionSegment, MotionConstraints,
+    MotionConstraintPoint, MotionConstraintHeading, MotionConstraintPose,
+)
+
+segments = [
+    MotionSegment(
+        text="向前走两步",
+        num_frames=90,
+        constraints=MotionConstraints(
+            points=[MotionConstraintPoint(x=0.0, z=1.5, frame=30)],          # 位移控制点
+            headings=[MotionConstraintHeading(yaw=90.0, duration=0.5)],       # 朝向控制点
+            poses=[MotionConstraintPose(pose_idx=3, frame=10)],              # pose 控制点
+        ),
+    ),
+]
 ```
 
 ---
@@ -779,7 +805,7 @@ if so:
 
 ### image_cutout — 图片抠图
 
-对图片执行抠图（去背景）处理，支持**直接抠图** / **纯色底抠图** / **换底并抠图**三种模式。
+对图片执行抠图（去背景）处理，支持**自动抠图** / **纯色底抠图** / **自定义区域抠图**三种模式。
 同步接口，只返回处理结果图片，**不创建模型资产**。→ [示例代码](examples/image_cutout.py)
 
 ```python
@@ -791,19 +817,53 @@ result = client.image_cutout(
         "path/to/character.png",
         "path/to/character_2.png",
     ],
-    mode=ImageCutoutMode.DIRECT,           # 可选，抠图模式，默认 1（直接抠图，输出透明背景）
-    background_color="white",              # 可选，底色（英文色名），默认 "white"
+    mode=ImageCutoutMode.DIRECT,           # 可选，抠图模式，默认 1（自动抠图，输出透明背景）
     rtx="caller_rtx",
 )
 
 print(result.image_list)         # 抠图结果图片地址列表（带临时签名，24h 有效）
-print(result.background_color)   # 最终使用的底色
 ```
+
+**自定义区域抠图（`mode=3`）**：需通过 `boxes`（矩形框）或 `polygons`（多边形）指定主体区域，
+二者互斥，一次请求只能传其中一种：
+
+```python
+from visvise import (
+    ImageCutoutMode, ImageCutoutPoint, ImageCutoutPolygon, ImageCutoutPolygonGroup,
+)
+
+result = client.image_cutout(
+    images=["path/to/character.png"],
+    mode=ImageCutoutMode.BOX,
+    polygons=[
+        ImageCutoutPolygonGroup(
+            index=0,                          # 对应 images 的图片下标，从 0 开始
+            material_type="opaque",           # opaque 不透明主体 / transparent 透明半透明发光主体
+            mode="low_poly",                  # complex 模型精细抠图（默认）/ low_poly 多边形栅格化
+            polygons=[
+                ImageCutoutPolygon(
+                    outer=[
+                        ImageCutoutPoint(x=10, y=10),
+                        ImageCutoutPoint(x=200, y=10),
+                        ImageCutoutPoint(x=200, y=300),
+                        ImageCutoutPoint(x=10, y=300),
+                    ],
+                ),
+            ],
+        ),
+    ],
+    rtx="caller_rtx",
+)
+```
+
+矩形框方式（`boxes`）使用 `ImageCutoutBoxGroup` + `ImageCutoutBox`，其中
+`box` 为 `[x1, y1, x2, y2]`（左上角与右下角），`type` 为 `keep`（保留）/ `remove`（去除）。
 
 > **注意：**
 > 1. 输入图片必须位于调用账号自己的 COS 目录下；使用本地路径 / bytes 时 SDK 会自动上传到当前账号目录。
 > 2. 抠图为同步接口，请将客户端 `timeout` 设为至少 300 秒（默认 30 秒会超时）。
 > 3. 返回的结果图片 URL 带临时签名，24h 内有效，透传时不要删除 query 参数。
+> 4. `background_color` 已被新协议废弃，不再下发服务端；返回值中的 `background_color` 恒为空字符串。
 
 ---
 
@@ -844,12 +904,10 @@ out_url = client.api.remove_bg("https://cos.../image.png", rtx="caller_rtx")
 # 图片抠图（原子接口，image_list 需为已上传的 VISVISE 平台 COS URL）
 cutout = client.api.image_cutout(
     ["https://cos.../image.png"],
-    ImageCutoutMode.DIRECT,     # 1 直接抠图 / 2 纯色底抠图 / 3 换底并抠图
-    "white",                    # 底色（英文色名）
+    ImageCutoutMode.DIRECT,     # 1 自动抠图 / 2 纯色底抠图 / 3 自定义区域抠图
     rtx="caller_rtx",
 )
 print(cutout.image_list)        # 抠图结果图片地址列表
-print(cutout.background_color)  # 最终底色
 
 # 文生动画提示词列表
 prompts = client.api.get_text2motion_prompt_list(language="zh", rtx="caller_rtx")

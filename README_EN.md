@@ -179,9 +179,9 @@ StyleType.REALISTIC          # 3 - realistic
 StyleType.CARTOON            # 4 - cartoon figurine
 
 # Image cutout mode
-ImageCutoutMode.DIRECT        # 1 - direct cutout (transparent background, default)
-ImageCutoutMode.SOLID_COLOR   # 2 - cutout with solid-color background
-ImageCutoutMode.REPLACE       # 3 - cutout and replace the background
+ImageCutoutMode.DIRECT        # 1 - auto cutout (transparent background, default)
+ImageCutoutMode.SOLID_COLOR   # 2 - auto cutout (solid-color background)
+ImageCutoutMode.BOX           # 3 - custom-region cutout (requires boxes or polygons, mutually exclusive)
 ```
 
 ---
@@ -598,6 +598,10 @@ model_ids = client.gen_text_motion(
     enable_rewrite=None,                          # optional, enable rewrite (default True)
     enable_loop=None,                             # optional, loop playback
     loop_frames=None,                             # optional, loop frames (1~20, only meaningful when enable_loop=True),
+    root_position_hard_constraint=None,           # optional, hard constraint for displacement control points
+    root_heading_hard_constraint=None,            # optional, hard constraint for heading control points
+    keyframe_hard_constraint=None,                # optional, hard constraint for pose (keyframe) control points
+    pose_model=None,                              # optional, pose track fbx (local path / COS URL / bytes, uploaded automatically)
     rtx="caller_rtx",
 )
 
@@ -612,6 +616,29 @@ model_ids = client.gen_text_motion(
     rtx="caller_rtx",
 )
 # model_ids usually contains 1 ID; a single model holds multiple candidates
+```
+
+**Per-segment motion constraints (text-to-motion 1.5)**: pass the displacement / heading / pose
+control points of a segment through `MotionSegment.constraints`. `frame` and `duration` cannot both
+be empty — `frame` takes precedence when both are given:
+
+```python
+from visvise import (
+    MotionSegment, MotionConstraints,
+    MotionConstraintPoint, MotionConstraintHeading, MotionConstraintPose,
+)
+
+segments = [
+    MotionSegment(
+        text="Walk two steps forward",
+        num_frames=90,
+        constraints=MotionConstraints(
+            points=[MotionConstraintPoint(x=0.0, z=1.5, frame=30)],          # displacement control point
+            headings=[MotionConstraintHeading(yaw=90.0, duration=0.5)],       # heading control point
+            poses=[MotionConstraintPose(pose_idx=3, frame=10)],              # pose control point
+        ),
+    ),
+]
 ```
 
 ---
@@ -773,8 +800,8 @@ print(model_info.time_cost)      # elapsed seconds
 
 ### image_cutout — Image Cutout
 
-Removes the background of the given images. Three modes are supported: **direct cutout**,
-**cutout with a solid-color background**, and **cutout with a replaced background**.
+Removes the background of the given images. Three modes are supported: **auto cutout**,
+**cutout with a solid-color background**, and **custom-region cutout**.
 This is a synchronous endpoint: it only returns the processed images and **creates no model asset**.
 → [Example code](examples/image_cutout.py)
 
@@ -787,14 +814,47 @@ result = client.image_cutout(
         "path/to/character.png",
         "path/to/character_2.png",
     ],
-    mode=ImageCutoutMode.DIRECT,           # optional, default 1 (direct cutout, transparent background)
-    background_color="white",              # optional, background color name, default "white"
+    mode=ImageCutoutMode.DIRECT,           # optional, default 1 (auto cutout, transparent background)
     rtx="caller_rtx",
 )
 
 print(result.image_list)         # processed image URLs (temporary signature, valid for 24h)
-print(result.background_color)   # final background color
 ```
+
+**Custom-region cutout (`mode=3`)**: the subject region must be given through `boxes`
+(rectangles) or `polygons` (multi-vertex outlines). They are mutually exclusive — pass only one.
+
+```python
+from visvise import (
+    ImageCutoutMode, ImageCutoutPoint, ImageCutoutPolygon, ImageCutoutPolygonGroup,
+)
+
+result = client.image_cutout(
+    images=["path/to/character.png"],
+    mode=ImageCutoutMode.BOX,
+    polygons=[
+        ImageCutoutPolygonGroup(
+            index=0,                          # index into the image list, starting from 0
+            material_type="opaque",           # opaque subject / transparent translucent subject
+            mode="low_poly",                  # complex (default) / low_poly rasterization
+            polygons=[
+                ImageCutoutPolygon(
+                    outer=[
+                        ImageCutoutPoint(x=10, y=10),
+                        ImageCutoutPoint(x=200, y=10),
+                        ImageCutoutPoint(x=200, y=300),
+                        ImageCutoutPoint(x=10, y=300),
+                    ],
+                ),
+            ],
+        ),
+    ],
+    rtx="caller_rtx",
+)
+```
+
+The rectangle form (`boxes`) uses `ImageCutoutBoxGroup` + `ImageCutoutBox`, where `box` is
+`[x1, y1, x2, y2]` (top-left and bottom-right corners) and `type` is `keep` or `remove`.
 
 > **Notes:**
 > 1. Input images must live in the caller's own COS directory; local paths / bytes are uploaded
@@ -802,6 +862,8 @@ print(result.background_color)   # final background color
 > 2. This is a synchronous endpoint — set the client `timeout` to at least 300 seconds
 >    (the default 30s will time out).
 > 3. Result URLs carry a temporary signature valid for 24h; keep the query string intact.
+> 4. `background_color` is deprecated by the new protocol and is no longer sent to the server;
+>    the `background_color` field of the result is always an empty string.
 
 ---
 
@@ -842,12 +904,10 @@ out_url = client.api.remove_bg("https://cos.../image.png", rtx="caller_rtx")
 # Image cutout (atomic API, image_list must be VISVISE COS URLs already uploaded)
 cutout = client.api.image_cutout(
     ["https://cos.../image.png"],
-    ImageCutoutMode.DIRECT,     # 1 direct cutout / 2 solid-color background / 3 replace background
-    "white",                    # background color name
+    ImageCutoutMode.DIRECT,     # 1 auto cutout / 2 solid-color background / 3 custom-region cutout
     rtx="caller_rtx",
 )
 print(cutout.image_list)        # processed image URLs
-print(cutout.background_color)  # final background color
 
 # Text-to-motion prompt suggestions
 prompts = client.api.get_text2motion_prompt_list(language="en", rtx="caller_rtx")

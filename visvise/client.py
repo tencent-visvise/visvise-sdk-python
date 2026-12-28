@@ -25,7 +25,9 @@ from .models import (
     FileInput,
     CondPartAutofitResult,
     GetCosCredResult,
+    ImageCutoutBoxGroup,
     ImageCutoutMode,
+    ImageCutoutPolygonGroup,
     ImageCutoutResult,
     ImageGen360ExtraReference,
     ImageGen360Revision,
@@ -837,6 +839,7 @@ class VisviseClient:
         enable_background_removal: Optional[bool] = None,
         seed: Optional[int] = None,
         enable_15deg: Optional[bool] = None,
+        enable_box_guided_matte: Optional[bool] = None,
         extra_references: Optional[list[ImageGen360ExtraReference]] = None,
         revision: Optional[ImageGen360Revision] = None,
         back_view: Optional[FileInput] = None,
@@ -871,6 +874,7 @@ class VisviseClient:
             enable_background_removal: 是否开启去背景。
             seed: 随机种子（不传则由算法随机生成）。
             enable_15deg: 是否矫正透视。
+            enable_box_guided_matte: 是否开启 box 引导 matte，可选。
             extra_references: 参考图列表，参考
                 :class:`~visvise.models.ImageGen360ExtraReference`；
                 图片由 SDK 自动上传到当前账号的 COS 目录。
@@ -915,6 +919,8 @@ class VisviseClient:
             img360["seed"] = seed
         if enable_15deg is not None:
             img360["enable_15deg"] = enable_15deg
+        if enable_box_guided_matte is not None:
+            img360["enable_box_guided_matte"] = enable_box_guided_matte
         if extra_references:
             img360["extra_references"] = self._resolve_extra_references(extra_references, rtx=rtx)
         if revision is not None:
@@ -946,6 +952,14 @@ class VisviseClient:
         strict_mode: Optional[bool] = None,
         segment_model_id: Optional[str] = None,
         component_label: Optional[int] = None,
+        input_pkg: Optional[str] = None,
+        seed: Optional[int] = None,
+        verbose: Optional[bool] = None,
+        input_model: Optional[str] = None,
+        resolution: Optional[str] = None,
+        preparation: Optional[str] = None,
+        postprocess_mode: Optional[str] = None,
+        sculpt_method: Optional[str] = None,
     ) -> str:
         """图生高模（node_type=3）。
 
@@ -963,6 +977,14 @@ class VisviseClient:
             strict_mode: 是否按照目标面数强制生成，否则按几何误差调整面数，可选。
             segment_model_id: 2D 分割资产 ID，传入后将基于分割结果生成高模。
             component_label: 2D 分割资产的单部件 label，配合 segment_model_id 使用。
+            input_pkg: 图生高模 - VV 模型的输入 pkg，可选。
+            seed: 图生高模 - VV 模型的随机种子，可选。
+            verbose: 图生高模 - VV 模型是否输出详细日志，可选。
+            input_model: 图生高模 - VV 模型的输入模型，可选。
+            resolution: 图生高模 - VV 模型的输出分辨率，可选。
+            preparation: 图生高模 - VV 模型的前期准备参数，可选。
+            postprocess_mode: 图生高模 - VV 模型的后处理模式，可选。
+            sculpt_method: 图生高模 - VV 模型的雕刻方法，可选。
 
         Returns:
             新生成的模型 ID。
@@ -989,6 +1011,23 @@ class VisviseClient:
             img_params["segment_model_id"] = segment_model_id
         if component_label is not None:
             img_params["component_label"] = component_label
+        # ── 图生高模 - VV 模型参数 ──
+        if input_pkg is not None:
+            img_params["input_pkg"] = input_pkg
+        if seed is not None:
+            img_params["seed"] = seed
+        if verbose is not None:
+            img_params["verbose"] = verbose
+        if input_model is not None:
+            img_params["input_model"] = input_model
+        if resolution is not None:
+            img_params["resolution"] = resolution
+        if preparation is not None:
+            img_params["preparation"] = preparation
+        if postprocess_mode is not None:
+            img_params["postprocess_mode"] = postprocess_mode
+        if sculpt_method is not None:
+            img_params["sculpt_method"] = sculpt_method
 
         return self.api.gen_3d_model(
             name=name,
@@ -1234,6 +1273,7 @@ class VisviseClient:
         face_num: Optional[int] = None,
         smooth_strength: Optional[float] = None,
         parent_model_id: Optional[str] = None,
+        disable_normalization: Optional[bool] = None,
     ) -> str:
         """重拓扑（node_type=1）。
 
@@ -1253,6 +1293,7 @@ class VisviseClient:
             parent_model_id: 父模型资产 ID（可选）。两段式自研（VV）重拓扑时**必传**，
                 指向第一段「重拓扑-连通体」资产（``node_type=19``）的 model_id，
                 由 :meth:`save_rtp_connected` 返回。
+            disable_normalization: 输出模型是否禁用归一化，默认 False，可选。
 
         Note:
             ``detail_level`` 和 ``face_num`` 根据算法模型二选一。
@@ -1270,6 +1311,8 @@ class VisviseClient:
             params["face_num"] = face_num
         if smooth_strength is not None:
             params["smooth_strength"] = smooth_strength
+        if disable_normalization is not None:
+            params["disable_normalization"] = disable_normalization
 
         return self.api.gen_3d_model(
             name=name,
@@ -1420,6 +1463,10 @@ class VisviseClient:
         rtx: str,
         enable_auto_smoothing: Optional[bool] = None,
         output_model_format: Optional[str] = None,
+        lightmap_resolution: Optional[int] = None,
+        uv_island_padding: Optional[int] = None,
+        pack_into_same_uv_space: Optional[bool] = None,
+        uv_overlap: Optional[bool] = None,
     ) -> str:
         """UV 展开（node_type=9）。
 
@@ -1429,6 +1476,11 @@ class VisviseClient:
             algorithm_model: UV 展开算法模型名称。
             name: 任务名称。
             enable_auto_smoothing: 可选，是否启用自动平滑。
+            output_model_format: 可选，输出格式 fbx/obj/glb/bvh。
+            lightmap_resolution: 可选，lightmap 分辨率（默认 1024）。
+            uv_island_padding: 可选，UV island 间距（默认 16）。
+            pack_into_same_uv_space: 可选，是否将所有 UV island 打包到同一 UV 空间。
+            uv_overlap: 可选，是否允许 UV 重叠。
 
         Returns:
             新生成的模型 ID。
@@ -1440,6 +1492,14 @@ class VisviseClient:
             uv_params["enable_auto_smoothing"] = enable_auto_smoothing
         if output_model_format is not None:
             uv_params["output_model_format"] = output_model_format
+        if lightmap_resolution is not None:
+            uv_params["lightmap_resolution"] = lightmap_resolution
+        if uv_island_padding is not None:
+            uv_params["uv_island_padding"] = uv_island_padding
+        if pack_into_same_uv_space is not None:
+            uv_params["pack_into_same_uv_space"] = pack_into_same_uv_space
+        if uv_overlap is not None:
+            uv_params["uv_overlap"] = uv_overlap
 
         return self.api.gen_3d_model(
             name=name,
@@ -1725,6 +1785,10 @@ class VisviseClient:
         duration: Optional[int] = None,
         enable_loop: Optional[bool] = None,
         loop_frames: Optional[int] = None,
+        root_position_hard_constraint: Optional[bool] = None,
+        root_heading_hard_constraint: Optional[bool] = None,
+        keyframe_hard_constraint: Optional[bool] = None,
+        pose_model: Optional[FileInput] = None,
     ) -> list[str]:
         """文本生动画（node_type=4）。
 
@@ -1749,6 +1813,12 @@ class VisviseClient:
                 ``segments`` 模式由各段自行指定时长。
             enable_loop: 是否开启循环播放。
             loop_frames: 循环帧数，输入范围 1~20（仅在 ``enable_loop=True`` 时有意义）。
+            root_position_hard_constraint: 可选，位置控制点是否开启硬约束。
+            root_heading_hard_constraint: 可选，朝向控制点是否开启硬约束。
+            keyframe_hard_constraint: 可选，姿态（关键帧）控制点是否开启硬约束。
+            pose_model: 可选，pose 控制轨道中所有帧的 pose 按顺序排列在时间轴上的 fbx 文件，
+                支持本地路径、VISVISE 平台 COS URL 或 bytes/BinaryIO；本地与二进制输入
+                由 SDK 自动上传到当前账号的 COS 目录。
 
         Returns:
             新生成的模型 ID 列表（通常 1 个 model_id，单个 model 内部含多个抽卡候选，
@@ -1800,6 +1870,14 @@ class VisviseClient:
             framing["enable_loop"] = enable_loop
         if loop_frames is not None:
             framing["loop_frames"] = loop_frames
+        if root_position_hard_constraint is not None:
+            framing["root_position_hard_constraint"] = root_position_hard_constraint
+        if root_heading_hard_constraint is not None:
+            framing["root_heading_hard_constraint"] = root_heading_hard_constraint
+        if keyframe_hard_constraint is not None:
+            framing["keyframe_hard_constraint"] = keyframe_hard_constraint
+        if pose_model is not None:
+            framing["pose_model_url"] = self._resolve_file(pose_model, rtx=rtx)
 
         return self.api.gen_3d_model(
             name=name,
@@ -2229,9 +2307,11 @@ class VisviseClient:
         self,
         images: list[FileInput],
         mode: int = ImageCutoutMode.DIRECT,
-        background_color: str = "white",
         *,
         rtx: str,
+        boxes: Optional[list[ImageCutoutBoxGroup]] = None,
+        polygons: Optional[list[ImageCutoutPolygonGroup]] = None,
+        background_color: Optional[str] = None,
     ) -> ImageCutoutResult:
         """图片抠图：上传本地图片并执行抠图（去背景）处理。
 
@@ -2242,23 +2322,40 @@ class VisviseClient:
                 或 bytes/BinaryIO；本地与二进制输入由 SDK 自动上传到当前账号的
                 COS 目录（服务端只允许访问调用账号自己的文件）。
             mode: 抠图模式，参考 :class:`~visvise.models.ImageCutoutMode`，
-                默认 ``DIRECT``（=1，直接抠图，输出透明背景）。
-            background_color: 底色，英文色名，如 ``white``、``red``，默认 ``white``。
+                默认 ``DIRECT``（=1，自动抠图，输出透明背景）。
             rtx: 实际使用人的 RTX。**必填**。
+            boxes: 按框抠图配置列表（每个元素对应一张图片），仅 ``mode=3``
+                （``ImageCutoutMode.BOX``）时需要，与 ``polygons`` 互斥。
+            polygons: 按多边形抠图配置列表（每个元素对应一张图片），仅 ``mode=3``
+                （``ImageCutoutMode.BOX``）时需要，与 ``boxes`` 互斥。
+            background_color: **已废弃**，新协议不再支持指定底色，该参数仅保留
+                兼容旧调用，传入非空值会被忽略。
 
         Returns:
             :class:`~visvise.models.ImageCutoutResult`
 
         Raises:
-            ValueError: ``mode`` 不在 1~3，或 ``background_color`` 为空。
+            ValueError: ``mode`` 不在 1~3；或 ``mode=3`` 时 ``boxes`` 与 ``polygons``
+                未恰好传入其中一个。
             WeaverError / 子类: 上传或接口调用失败。
 
         .. note::
            抠图为**同步接口**，服务端算法最长可能耗时数分钟，
            请将客户端 ``timeout`` 设为至少 300 秒（默认 30 秒会超时）。
         """
+        if background_color:
+            logger.warning(
+                "image_cutout: background_color 已被新协议废弃，传入值 %r 将被忽略",
+                background_color,
+            )
         uploaded = [self._resolve_file(img, rtx=rtx) for img in images]
-        return self.api.image_cutout(uploaded, mode, background_color, rtx=rtx)
+        return self.api.image_cutout(
+            uploaded,
+            mode,
+            rtx=rtx,
+            boxes=boxes,
+            polygons=polygons,
+        )
 
     # ── 2.26 裸模拆分 ────────────────────────────────────────────────────
 

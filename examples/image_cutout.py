@@ -11,7 +11,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from visvise import Environment, ImageCutoutMode, VisviseClient
+from visvise import (
+    Environment,
+    ImageCutoutBox,
+    ImageCutoutBoxGroup,
+    ImageCutoutMode,
+    ImageCutoutPoint,
+    ImageCutoutPolygon,
+    ImageCutoutPolygonGroup,
+    VisviseClient,
+)
 
 APP_ID     = os.environ["VISVISE_APP_ID"]
 SECRET_KEY = os.environ["VISVISE_SECRET_KEY"]
@@ -28,14 +37,13 @@ CUTOUT_TIMEOUT = 300
 def main():
     client = VisviseClient(APP_ID, SECRET_KEY, env=ENV_MAP[ENV], timeout=CUTOUT_TIMEOUT)
 
-    # ① 默认模式（mode 省略 = 1，直接抠图，输出透明背景）
-    print("[image_cutout] 开始直接抠图...")
+    # ① 默认模式（mode 省略 = 1，自动抠图，输出透明背景）
+    print("[image_cutout] 开始自动抠图...")
     result = client.image_cutout(
         [str(ASSETS / "main_view.png")],
-        background_color="white",
         rtx=RTX,
     )
-    print(f"[image_cutout] 直接抠图完成，最终底色={result.background_color}")
+    print("[image_cutout] 自动抠图完成")
     for url in result.image_list:
         print(f"  {url}")
 
@@ -47,23 +55,67 @@ def main():
             str(ASSETS / "back_view.png"),
         ],
         mode=ImageCutoutMode.SOLID_COLOR,
-        background_color="red",
         rtx=RTX,
     )
-    print(f"[image_cutout] 纯色底抠图完成，最终底色={solid.background_color}")
+    print("[image_cutout] 纯色底抠图完成")
     for url in solid.image_list:
         print(f"  {url}")
 
-    # ③ 换底并抠图（mode=3）
-    print("[image_cutout] 开始换底并抠图...")
-    replace = client.image_cutout(
+    # ③ 自定义区域抠图（mode=3）：按多边形指定主体前景
+    print("[image_cutout] 开始多边形抠图...")
+    polygons = [
+        ImageCutoutPolygonGroup(
+            index=0,                                  # 对应 image_list 的图片下标
+            material_type="opaque",                   # 不透明主体
+            mode="low_poly",                          # 多边形栅格化
+            polygons=[
+                ImageCutoutPolygon(
+                    outer=[
+                        ImageCutoutPoint(x=10, y=10),
+                        ImageCutoutPoint(x=200, y=10),
+                        ImageCutoutPoint(x=200, y=300),
+                        ImageCutoutPoint(x=10, y=300),
+                    ],
+                ),
+            ],
+        ),
+    ]
+    boxed = client.image_cutout(
         [str(ASSETS / "main_view.png")],
-        mode=ImageCutoutMode.REPLACE,
-        background_color="blue",
+        mode=ImageCutoutMode.BOX,
+        polygons=polygons,
         rtx=RTX,
     )
-    print(f"[image_cutout] 换底并抠图完成，最终底色={replace.background_color}")
-    for url in replace.image_list:
+    print("[image_cutout] 多边形抠图完成")
+    for url in boxed.image_list:
+        print(f"  {url}")
+
+    # ④ 自定义区域抠图（mode=3）：按矩形框指定保留 / 去除区域
+    #    注意：boxes 与 polygons 互斥，一次请求只能传其中一种
+    print("[image_cutout] 开始矩形框抠图...")
+    boxes = [
+        ImageCutoutBoxGroup(
+            index=0,
+            coord_type="pixel",
+            material_type="opaque",
+            boxes=[
+                ImageCutoutBox(
+                    type="keep",                       # keep 保留 / remove 去除
+                    name="main product",
+                    category="subject",
+                    box=[10, 10, 200, 300],           # [x1, y1, x2, y2]
+                ),
+            ],
+        ),
+    ]
+    boxed2 = client.image_cutout(
+        [str(ASSETS / "main_view.png")],
+        mode=ImageCutoutMode.BOX,
+        boxes=boxes,
+        rtx=RTX,
+    )
+    print("[image_cutout] 矩形框抠图完成")
+    for url in boxed2.image_list:
         print(f"  {url}")
 
 

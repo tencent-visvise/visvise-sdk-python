@@ -56,9 +56,11 @@ class StyleType:
 
 class ImageCutoutMode:
     """图片抠图模式枚举 (mode)。"""
-    DIRECT = 1        # 直接抠图（输出透明背景）
-    SOLID_COLOR = 2   # 纯色底抠图
-    REPLACE = 3       # 换底并抠图
+    DIRECT = 1        # 自动抠图（输出透明背景）
+    SOLID_COLOR = 2   # 自动抠图（纯色底）
+    # BOX 自定义区域抠图：服务端要求同时传入 boxes 或 polygons（二者互斥）
+    BOX = 3
+    REPLACE = 3       # 已废弃，等价于 BOX（仅为向后兼容保留）
 
 
 class ModelStatus:
@@ -88,6 +90,7 @@ class OutputModelFormat:
     FBX = "fbx"
     OBJ = "obj"
     GLB = "glb"
+    BVH = "bvh"
 
 
 class MeshRefineMode:
@@ -242,6 +245,105 @@ class ReduceFace:
 
 
 @dataclass
+class MotionConstraintPoint:
+    """文生动画：单段的位移控制点（text-to-motion 1.5）。
+
+    Attributes:
+        frame: 帧号，须小于该段的 ``num_frames``；与 ``duration`` 不能同时为空，
+            同时提供时以 ``frame`` 为准。
+        duration: 时长（秒），须小于该段的 ``duration``。
+        x: X 位移。
+        z: Z 位移。
+    """
+    x: float
+    z: float
+    frame: Optional[int] = None
+    duration: Optional[float] = None
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略未设置的可选字段。"""
+        d: dict = {"x": self.x, "z": self.z}
+        if self.frame is not None:
+            d["frame"] = self.frame
+        if self.duration is not None:
+            d["duration"] = self.duration
+        return d
+
+
+@dataclass
+class MotionConstraintHeading:
+    """文生动画：单段的朝向控制点（text-to-motion 1.5）。
+
+    Attributes:
+        frame: 帧号，须小于该段的 ``num_frames``；与 ``duration`` 不能同时为空，
+            同时提供时以 ``frame`` 为准。
+        duration: 时长（秒），须小于该段的 ``duration``。
+        yaw: 朝向角（度），0 指向 Z+，转向 X+ 为正，可为负，-180 与 180 等价。
+    """
+    yaw: float
+    frame: Optional[int] = None
+    duration: Optional[float] = None
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略未设置的可选字段。"""
+        d: dict = {"yaw": self.yaw}
+        if self.frame is not None:
+            d["frame"] = self.frame
+        if self.duration is not None:
+            d["duration"] = self.duration
+        return d
+
+
+@dataclass
+class MotionConstraintPose:
+    """文生动画：单段的 pose 控制点（text-to-motion 1.5）。
+
+    Attributes:
+        pose_idx: 使用的 pose 来自 ``pose_model_url`` 文件中的第 ``pose_idx`` 帧。
+        frame: 帧号，须小于该段的 ``num_frames``；与 ``duration`` 不能同时为空，
+            同时提供时以 ``frame`` 为准。
+        duration: 时长（秒），须小于该段的 ``duration``。
+    """
+    pose_idx: int
+    frame: Optional[int] = None
+    duration: Optional[float] = None
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略未设置的可选字段。"""
+        d: dict = {"pose_idx": self.pose_idx}
+        if self.frame is not None:
+            d["frame"] = self.frame
+        if self.duration is not None:
+            d["duration"] = self.duration
+        return d
+
+
+@dataclass
+class MotionConstraints:
+    """文生动画：单段的运动约束（位移 / 朝向 / pose 控制点），仅文生动画 1.5 支持。
+
+    Attributes:
+        points: 该段位移控制点列表。
+        headings: 该段朝向控制点列表。
+        poses: 该段 pose 约束点列表。
+    """
+    points: list[MotionConstraintPoint] = field(default_factory=list)
+    headings: list[MotionConstraintHeading] = field(default_factory=list)
+    poses: list[MotionConstraintPose] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略为空的控制点列表。"""
+        d: dict = {}
+        if self.points:
+            d["points"] = [p.to_dict() for p in self.points]
+        if self.headings:
+            d["headings"] = [h.to_dict() for h in self.headings]
+        if self.poses:
+            d["poses"] = [p.to_dict() for p in self.poses]
+        return d
+
+
+@dataclass
 class MotionSegment:
     """文生动画时间轴动作段（多段提示词 segments 的单个元素）。
 
@@ -252,6 +354,8 @@ class MotionSegment:
       同时提供时以 ``num_frames`` 为准）。
     * ``overlap_frames_with_prev`` / ``overlap_duration_with_prev``：
       与上一段之间的过渡（第 1 段无需传）。
+    * ``constraints``：该段的运动约束（位移 / 朝向 / pose 控制点），
+      仅文生动画 1.5 支持。
 
     ``index``（段序号）为服务端内部字段，由服务端按数组顺序生成，SDK 不暴露。
     """
@@ -260,8 +364,10 @@ class MotionSegment:
     duration: Optional[float] = None
     overlap_frames_with_prev: Optional[int] = None
     overlap_duration_with_prev: Optional[float] = None
+    constraints: Optional[MotionConstraints] = None
 
     def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略未设置的可选字段。"""
         d: dict = {"text": self.text}
         if self.num_frames is not None:
             d["num_frames"] = self.num_frames
@@ -271,6 +377,126 @@ class MotionSegment:
             d["overlap_frames_with_prev"] = self.overlap_frames_with_prev
         if self.overlap_duration_with_prev is not None:
             d["overlap_duration_with_prev"] = self.overlap_duration_with_prev
+        if self.constraints is not None:
+            d["constraints"] = self.constraints.to_dict()
+        return d
+
+
+# ──────────────────────────────────────────────
+# 图片抠图（image_cutout）区域配置
+# ──────────────────────────────────────────────
+
+
+@dataclass
+class ImageCutoutPoint:
+    """抠图顶点坐标（原图像素坐标，原点在图片左上角，支持整数或小数）。"""
+    x: float
+    y: float
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式。"""
+        return {"x": self.x, "y": self.y}
+
+
+@dataclass
+class ImageCutoutBox:
+    """抠图矩形框。
+
+    Attributes:
+        type: 框类型，``keep`` 保留 / ``remove`` 去除。
+        name: 框名称，如 ``main product``。
+        category: 框分类，如 ``subject``。
+        box: 框坐标 ``[x1, y1, x2, y2]``（左上角与右下角）。
+    """
+    type: str
+    box: list[int]
+    name: str = ""
+    category: str = ""
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略未设置的可选字段。"""
+        d: dict = {"type": self.type, "box": list(self.box)}
+        if self.name:
+            d["name"] = self.name
+        if self.category:
+            d["category"] = self.category
+        return d
+
+
+@dataclass
+class ImageCutoutBoxGroup:
+    """单张图片的矩形框抠图配置。
+
+    Attributes:
+        index: 对应 ``image_list`` 的图片下标，从 0 开始。
+        coord_type: 坐标类型，如 ``pixel``。
+        material_type: 材质类型，如 ``opaque``。
+        boxes: 该图片的抠图框列表。
+    """
+    index: int
+    boxes: list[ImageCutoutBox] = field(default_factory=list)
+    coord_type: str = ""
+    material_type: str = ""
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略未设置的可选字段。"""
+        d: dict = {"index": self.index, "boxes": [b.to_dict() for b in self.boxes]}
+        if self.coord_type:
+            d["coord_type"] = self.coord_type
+        if self.material_type:
+            d["material_type"] = self.material_type
+        return d
+
+
+@dataclass
+class ImageCutoutPolygon:
+    """抠图多边形。
+
+    Attributes:
+        outer: 外轮廓闭合顶点列表，至少 3 个。
+        holes: 主体内部镂空洞（二维数组）：外层数组表示多个洞，
+            内层数组表示单个洞的顶点列表。
+    """
+    outer: list[ImageCutoutPoint] = field(default_factory=list)
+    holes: list[list[ImageCutoutPoint]] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略为空的镂空洞列表。"""
+        d: dict = {"outer": [p.to_dict() for p in self.outer]}
+        if self.holes:
+            d["holes"] = [[p.to_dict() for p in hole] for hole in self.holes]
+        return d
+
+
+@dataclass
+class ImageCutoutPolygonGroup:
+    """单张图片的多边形抠图配置。
+
+    Attributes:
+        index: 对应 ``image_list`` 的图片下标，从 0 开始。
+        material_type: 材质类型，``opaque`` 不透明主体（默认）/
+            ``transparent`` 透明半透明发光主体。
+        mode: 单图路由模式，``complex`` 模型精细抠图（默认）/ ``low_poly`` 多边形栅格化。
+        polygons: 主体前景多边形列表，多个多边形取并集；传空数组时输出全透明图。
+        exclude: 全局干扰物剔除区域列表（如支架、水印），每个元素为该区域的顶点数组。
+    """
+    index: int
+    polygons: list[ImageCutoutPolygon] = field(default_factory=list)
+    material_type: str = ""
+    mode: str = ""
+    exclude: list[list[ImageCutoutPoint]] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        """to_dict 转换为服务端字段格式，忽略未设置的可选字段。"""
+        d: dict = {"index": self.index}
+        if self.material_type:
+            d["material_type"] = self.material_type
+        if self.mode:
+            d["mode"] = self.mode
+        if self.polygons:
+            d["polygons"] = [p.to_dict() for p in self.polygons]
+        if self.exclude:
+            d["exclude"] = [[p.to_dict() for p in area] for area in self.exclude]
         return d
 
 
@@ -354,8 +580,8 @@ class ImageCutoutResult(_DictAccessMixin):
 
     image_list: list[str] = field(default_factory=list)
     # 抠图结果图片的 COS URL 列表（带临时签名，24h 有效），按输入图片顺序返回
+    # Deprecated: 新协议已废弃 background_color，该字段恒为空字符串
     background_color: str = ""
-    # 最终使用的底色（英文色名）；算法未返回时沿用请求传入的值
 
     @classmethod
     def from_dict(cls, d: dict) -> "ImageCutoutResult":

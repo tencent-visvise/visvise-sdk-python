@@ -31,7 +31,12 @@ from .models import (
     FileInput,
     FramingAIOutput,
     GetCosCredResult,
+    ImageCutoutBox,
+    ImageCutoutBoxGroup,
     ImageCutoutMode,
+    ImageCutoutPoint,
+    ImageCutoutPolygon,
+    ImageCutoutPolygonGroup,
     ImageCutoutResult,
     ImageGen360ExtraReference,
     ImageGen360Output,
@@ -42,6 +47,10 @@ from .models import (
     ModelAutoMergeResult,
     ModelInfo,
     ModelStatus,
+    MotionConstraintHeading,
+    MotionConstraintPoint,
+    MotionConstraintPose,
+    MotionConstraints,
     MotionSegment,
     NodeType,
     OutputModelFormat,
@@ -62,7 +71,7 @@ from .models import (
     View,
 )
 
-__version__ = "1.2.4"
+__version__ = "1.2.6"
 __all__ = [
     "VisviseClient",
     "FileInput",
@@ -95,6 +104,10 @@ __all__ = [
     "View",
     "ReduceFace",
     "MotionSegment",
+    "MotionConstraints",
+    "MotionConstraintPoint",
+    "MotionConstraintHeading",
+    "MotionConstraintPose",
     "UserQuota",
     "GetCosCredResult",
     "ImageGen360Output",
@@ -108,6 +121,11 @@ __all__ = [
     # 图片抠图
     "ImageCutoutMode",
     "ImageCutoutResult",
+    "ImageCutoutPoint",
+    "ImageCutoutBox",
+    "ImageCutoutBoxGroup",
+    "ImageCutoutPolygon",
+    "ImageCutoutPolygonGroup",
     # 裸模拆分 / 模型自动合并
     "CondPartAutofitResult",
     "ModelAutoMergeResult",

@@ -15,7 +15,9 @@ from .http import WeaverHTTPClient
 from .models import (
     CondPartAutofitResult,
     GetCosCredResult,
+    ImageCutoutBoxGroup,
     ImageCutoutMode,
+    ImageCutoutPolygonGroup,
     ImageCutoutResult,
     ImageGen360Output,
     ModelAutoMergeResult,
@@ -916,9 +918,10 @@ class VisviseAPI:
         self,
         image_list: list[str],
         mode: int,
-        background_color: str,
         *,
         rtx: str,
+        boxes: Optional[list[ImageCutoutBoxGroup]] = None,
+        polygons: Optional[list[ImageCutoutPolygonGroup]] = None,
     ) -> ImageCutoutResult:
         """图片抠图：对图片执行抠图（去背景）处理。
 
@@ -928,31 +931,41 @@ class VisviseAPI:
             image_list: 待抠图图片的 VISVISE 平台 COS URL 列表（建议 1~6 张）；
                 可携带临时签名参数，服务端会先去除签名再校验路径。
                 图片数量与路径归属由服务端校验。
-            mode: 抠图模式，参考 :class:`~visvise.models.ImageCutoutMode`。
-            background_color: 底色，英文色名，如 ``white``、``red``。
+            mode: 抠图模式，参考 :class:`~visvise.models.ImageCutoutMode`：
+                1 自动抠图（透明背景）/ 2 自动抠图（纯色底）/ 3 自定义区域抠图。
             rtx: 实际使用人的 RTX。**必填**。
+            boxes: 按框抠图配置列表（每个元素对应一张图片），仅 ``mode=3`` 时需要，
+                与 ``polygons`` 互斥。
+            polygons: 按多边形抠图配置列表（每个元素对应一张图片），仅 ``mode=3`` 时需要，
+                与 ``boxes`` 互斥。
 
         Returns:
             :class:`~visvise.models.ImageCutoutResult`
 
         Raises:
-            ValueError: ``mode`` 不在 1~3，或 ``background_color`` 为空。
+            ValueError: ``mode`` 不在 1~3；或 ``mode=3`` 时 ``boxes`` 与 ``polygons``
+                未恰好传入其中一个。
             WeaverError / 子类: 接口错误
         """
         if mode not in (
             ImageCutoutMode.DIRECT,
             ImageCutoutMode.SOLID_COLOR,
-            ImageCutoutMode.REPLACE,
+            ImageCutoutMode.BOX,
         ):
             raise ValueError(f"mode 仅支持 1/2/3（参考 ImageCutoutMode），传入了 {mode!r}")
-        if not background_color or not background_color.strip():
-            raise ValueError("background_color 不能为空（英文色名，如 white / red）")
+        if mode == ImageCutoutMode.BOX and bool(boxes) == bool(polygons):
+            raise ValueError(
+                "mode=3（ImageCutoutMode.BOX）时必须且只能传入 boxes 或 polygons 其中一个"
+            )
 
         body: dict = {
             "image_list": list(image_list),
             "mode": int(mode),
-            "background_color": background_color,
         }
+        if boxes:
+            body["boxes"] = [b.to_dict() for b in boxes]
+        if polygons:
+            body["polygons"] = [p.to_dict() for p in polygons]
         data = self._http.post("openapi/weaver/resource/image_cutout", body, rtx=rtx)
         return ImageCutoutResult.from_dict(data or {})
 
